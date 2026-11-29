@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonora</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#1a1d24; --acc:#4f8cff; --mut:#9aa3b2; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 18px; background: var(--bg); color: #eceff4; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--mut); font-size: 13px; margin-bottom: 16px; }
+  .card { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .big { font-size: 34px; font-weight: 700; text-align: center; margin: 4px 0 10px; }
+  input[type=range] { width: 100%; }
+  label { display: flex; gap: 10px; align-items: center; margin: 10px 0; font-size: 14px; }
+  button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: var(--acc); color: #fff; font-size: 15px; margin-top: 8px; }
+  button.sec { background: #2b303b; }
+  button.danger { background: #c0392b; }
+  button.small { width: auto; padding: 6px 12px; margin: 0; font-size: 13px; }
+  .warn { color: #ffb74d; font-size: 12.5px; line-height: 1.4; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 13px; border-bottom: 1px solid #252a33; }
+  pre { white-space: pre-wrap; font-size: 11.5px; color: #aab; max-height: 280px; overflow: auto; margin: 8px 0 0; }
+  code { color: #8fb4ff; }
+</style>
+</head>
+<body>
+<h1>Sonora</h1>
+<div class="sub">Volumen extra para auriculares con cable y Bluetooth</div>
+
+<div class="card">
+  <h2>Ganancia general (Bluetooth y cable)</h2>
+  <div class="big" id="gval">+0 dB</div>
+  <input type="range" id="gain" min="0" max="9" step="1" value="0">
+  <label><input type="checkbox" id="abs" checked> Volumen absoluto BT desactivado (dejalo MARCADO para que el boost afecte al Bluetooth)</label>
+  <button id="apply">Aplicar ahora (sin reiniciar)</button>
+  <button class="sec" id="save">Solo guardar</button>
+  <p class="warn">"Aplicar ahora" reinicia el servicio de audio: corte de 1-2 s y quiza tengas que volver a dar al play. Sube poco a poco: mas ganancia = mas distorsion y riesgo para el oido y los auriculares. Maximo +9 dB.</p>
+</div>
+
+<div class="card">
+  <h2>Cable: ajuste propio</h2>
+  <label><input type="checkbox" id="wsame" checked> Igual que la general</label>
+  <div id="wbox" style="display:none">
+    <div class="big" id="wval">+0 dB</div>
+    <input type="range" id="wired" min="0" max="9" step="1" value="0">
+  </div>
+  <p class="warn">Se aplica con el codec cuando conectas auriculares con cable. Es experimental: comprueba en "Diagnostico" que detecta los controles.</p>
+</div>
+
+<div class="card">
+  <h2>Perfiles por dispositivo Bluetooth</h2>
+  <button class="sec" id="detect">Detectar dispositivo BT activo</button>
+  <div id="detbox" style="display:none">
+    <div class="sub" id="detinfo" style="margin:10px 0 0"></div>
+    <div class="big" id="pval">+0 dB</div>
+    <input type="range" id="pgain" min="0" max="9" step="1" value="0">
+    <button id="psave">Guardar perfil para este dispositivo</button>
+  </div>
+  <div id="plist"></div>
+  <p class="warn">Al conectar un dispositivo con perfil, la curva se regenera y el audio se corta 1-2 s una vez.</p>
+</div>
+
+<div class="card">
+  <h2>Seguridad</h2>
+  <div class="sub" id="sstate"></div>
+  <button class="danger" id="zero">Poner todo a 0 dB ahora</button>
+  <button class="sec" id="enable">Reactivar Sonora (tras modo seguro)</button>
+  <button class="sec" id="reboot">Reiniciar el movil</button>
+  <p class="warn">Si 3 arranques seguidos no se completan, Sonora se desactiva sola. A mano: <code>touch /data/adb/sonora/disable</code>.</p>
+</div>
+
+<div class="card">
+  <button class="sec" id="dbg">Diagnostico</button>
+  <pre id="out"></pre>
+</div>
+
+<script>
+const CFG = '/data/adb/sonora';
+const MOD = '/data/adb/modules/sonora';
+function exec(cmd) {
+  return new Promise(res => {
+    const cb = 'cb_' + Date.now() + Math.random().toString(36).slice(2);
+    window[cb] = (code, out, err) => { res({ code, out, err }); delete window[cb]; };
+    try { ksu.exec(cmd, '{}', cb); } catch (e) { res({ code: -1, out: '', err: String(e) }); delete window[cb]; }
+  });
+}
+const $ = id => document.getElementById(id);
+const fmt = v => '+' + v + ' dB';
+$('gain').oninput = () => $('gval').textContent = fmt($('gain').value);
+$('wired').oninput = () => $('wval').textContent = fmt($('wired').value);
+$('pgain').oninput = () => $('pval').textContent = fmt($('pgain').value);
+$('wsame').onchange = () => $('wbox').style.display = $('wsame').checked ? 'none' : 'block';
+
+let profiles = {};
+let currentMac = null;
+
+async function load() {
+  const r = await exec('for f in gain wired abs_off disable boot_try profiles; do echo "[$f]"; cat ' + CFG + '/$f 2>/dev/null; done');
+  const sec = {}; let k = null;
+  (r.out || '').split('\n').forEach(l => {
+    const m = l.match(/^\[(\w+)\]$/);
+    if (m) { k = m[1]; sec[k] = []; } else if (k && l.trim() !== '') sec[k].push(l.trim());
+  });
+  const g = parseInt((sec.gain || [])[0], 10);
+  if (!isNaN(g)) $('gain').value = Math.min(9, Math.max(0, g));
+  $('abs').checked = !((sec.abs_off || [])[0] === '0');
+  const w = parseInt((sec.wired || [])[0], 10);
+  if (!isNaN(w)) { $('wsame').checked = false; $('wired').value = Math.min(9, Math.max(0, w)); }
+  $('wsame').onchange();
+  profiles = {};
+  (sec.profiles || []).forEach(l => { const i = l.lastIndexOf('='); if (i > 0) profiles[l.slice(0, i)] = l.slice(i + 1); });
+  $('gain').oninput(); $('wired').oninput();
+  const dis = (sec.disable || []).length > 0 || (await exec('[ -f ' + CFG + '/disable ] && echo 1')).out.trim() === '1';
+  $('sstate').textContent = dis ? 'Estado: DESACTIVADO (modo seguro o manual)' : 'Estado: activo (arranques sin confirmar: ' + ((sec.boot_try || ['0'])[0]) + ')';
+  renderProfiles();
+}
+
+function renderProfiles() {
+  const box = $('plist'); box.innerHTML = '';
+  Object.keys(profiles).forEach(mac => {
+    const row = document.createElement('div'); row.className = 'row';
+    const t = document.createElement('span'); t.textContent = mac + '  →  ' + fmt(profiles[mac]);
+    const b = document.createElement('button'); b.className = 'sec small'; b.textContent = 'Borrar';
+    b.onclick = async () => { delete profiles[mac]; await writeProfiles(); renderProfiles(); };
+    row.appendChild(t); row.appendChild(b); box.appendChild(row);
+  });
+}
+
+async function writeProfiles() {
+  const lines = Object.keys(profiles).map(m => m + '=' + profiles[m]).join('\n');
+  await exec(lines ? "printf '%s\\n' '" + lines.replace(/'/g, '') + "' > " + CFG + '/profiles' : 'rm -f ' + CFG + '/profiles');
+}
+
+async function save() {
+  const g = parseInt($('gain').value, 10);
+  let cmd = 'mkdir -p ' + CFG + ' && echo ' + g + ' > ' + CFG + '/gain && echo ' + ($('abs').checked ? 1 : 0) + ' > ' + CFG + '/abs_off';
+  cmd += $('wsame').checked ? ' && rm -f ' + CFG + '/wired' : ' && echo ' + parseInt($('wired').value, 10) + ' > ' + CFG + '/wired';
+  await exec(cmd);
+  return g;
+}
+
+$('save').onclick = async () => { const g = await save(); $('out').textContent = 'Guardado: +' + g + ' dB. Se aplicara al reiniciar o con "Aplicar ahora".'; };
+$('apply').onclick = async () => {
+  const g = await save();
+  $('out').textContent = 'Aplicando +' + g + ' dB...';
+  const r = await exec('sh ' + MOD + '/apply.sh 2>&1');
+  $('out').textContent = (r.out || '') + (r.err || '');
+};
+$('reboot').onclick = () => exec('reboot');
+$('zero').onclick = async () => {
+  $('gain').value = 0; $('wsame').checked = true; $('wsame').onchange(); $('gain').oninput();
+  profiles = {}; renderProfiles();
+  $('out').textContent = 'Poniendo todo a 0 dB...';
+  const r = await exec('sh ' + MOD + '/action.sh 2>&1');
+  $('out').textContent = (r.out || '') + (r.err || '');
+};
+$('enable').onclick = async () => {
+  await exec('rm -f ' + CFG + '/disable; echo 0 > ' + CFG + '/boot_try');
+  $('out').textContent = 'Reactivado. Reinicia el movil para que vuelva a aplicar las curvas.';
+  load();
+};
+$('detect').onclick = async () => {
+  $('out').textContent = 'Buscando dispositivo...';
+  const r = await exec('sh ' + MOD + '/btmac.sh');
+  const mac = (r.out || '').trim();
+  if (!/^([0-9A-Fa-fXx]{2}:){5}[0-9A-Fa-fXx]{2}$/.test(mac)) {
+    $('out').textContent = 'No se detecto ningun dispositivo BT activo. Conecta los auriculares, pon audio y reintenta. Si sigue igual, usa "Diagnostico" y mandame la salida.';
+    return;
+  }
+  currentMac = mac;
+  $('detbox').style.display = 'block';
+  $('detinfo').textContent = 'Dispositivo activo: ' + mac;
+  const cur = profiles[mac];
+  $('pgain').value = cur !== undefined ? cur : $('gain').value;
+  $('pgain').oninput();
+  $('out').textContent = '';
+};
+$('psave').onclick = async () => {
+  if (!currentMac) return;
+  profiles[currentMac] = String($('pgain').value);
+  await writeProfiles(); renderProfiles();
+  $('out').textContent = 'Perfil guardado para ' + currentMac + ' (+' + $('pgain').value + ' dB).';
+};
+$('dbg').onclick = async () => {
+  const sh = [
+    'TM=' + MOD + '/bin/tinymix',
+    'echo "--- log ---"; cat ' + CFG + '/log.txt',
+    'echo "--- config ---"; for f in gain active_gain wired abs_off boot_try profiles wired_controls wired_detect; do echo "$f: $(cat ' + CFG + "/$f 2>/dev/null | tr '\\n' '|')\"; done",
+    'echo "disableabsvol=$(getprop persist.bluetooth.disableabsvol)"',
+    'echo "--- tinymix ---"; ls -l $TM',
+    "echo \"deteccion cable: $($TM get 'HPHR_RDAC Switch' 2>&1 | head -n1)\"",
+    "echo \"RX0: $($TM get 'RX_RX0 Digital Volume' 2>&1 | head -n1)  RX1: $($TM get 'RX_RX1 Digital Volume' 2>&1 | head -n1)\"",
+    'echo "--- controles Volume/RDAC ---"; $TM contents 2>&1 | grep -i -E "name=.*(Digital Volume|RDAC|HPH)" | head -n 20',
+    'echo "--- BT activo ---"; sh ' + MOD + '/btmac.sh; dumpsys bluetooth_manager 2>/dev/null | grep -i "active" | head -n 6',
+    'echo "--- curva HEADSET 160 pasos ---"; dumpsys media.audio_policy | grep "DEVICE_CATEGORY_HEADSET :" | grep "160," | head -n 1'
+  ].join('; ');
+  const r = await exec(sh);
+  $('out').textContent = (r.out || '') + (r.err || '');
+};
+load();
+</script>
+</body>
+</html>
