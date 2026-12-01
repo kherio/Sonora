@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.1
+
+- Fix: the WebUI buttons did nothing on some managers. The page script is now wrapped so it cannot clash with globals defined by the host (for example `$`), and any script error is shown on the page instead of failing silently.
+
 ## v2.0
 
 First public release of Sonora.
