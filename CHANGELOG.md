@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.2
+
+- WebUI: visible feedback on every button. Buttons get a press effect, show a busy state while the command runs, vibrate briefly, and a toast reports success or failure when it finishes.
+
 ## v2.0.1
 
 - Fix: the WebUI buttons did nothing on some managers. The page script is now wrapped so it cannot clash with globals defined by the host (for example `$`), and any script error is shown on the page instead of failing silently.

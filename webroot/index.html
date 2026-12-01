@@ -22,6 +22,15 @@
   .row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 13px; border-bottom: 1px solid #252a33; }
   pre { white-space: pre-wrap; font-size: 11.5px; color: #aab; max-height: 280px; overflow: auto; margin: 8px 0 0; }
   code { color: #8fb4ff; }
+  button { transition: transform .08s ease, filter .08s ease, opacity .15s; }
+  button:active:not(:disabled) { transform: scale(.96); filter: brightness(1.25); }
+  button:disabled { opacity: .7; }
+  button.busy { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { filter: brightness(1.5); } }
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); max-width: 88%; padding: 12px 18px; border-radius: 12px; background: #2b303b; color: #fff; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 9; text-align: center; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.ok { background: #1f7a4d; }
+  #toast.err { background: #b03a2e; }
 </style>
 </head>
 <body>
@@ -75,6 +84,7 @@
   <pre id="out"></pre>
 </div>
 
+<div id="toast"></div>
 <script>
 window.addEventListener('error', function (e) {
   var o = document.getElementById('out');
@@ -136,7 +146,7 @@ function renderProfiles() {
     const row = document.createElement('div'); row.className = 'row';
     const t = document.createElement('span'); t.textContent = mac + '  →  ' + fmt(profiles[mac]);
     const b = document.createElement('button'); b.className = 'sec small'; b.textContent = 'Borrar';
-    b.onclick = async () => { delete profiles[mac]; await writeProfiles(); renderProfiles(); };
+    b.onclick = async () => { delete profiles[mac]; await writeProfiles(); renderProfiles(); toast('\u2714 Perfil borrado', true); };
     row.appendChild(t); row.appendChild(b); box.appendChild(row);
   });
 }
@@ -154,33 +164,79 @@ async function save() {
   return g;
 }
 
-el('save').onclick = async () => { const g = await save(); el('out').textContent = 'Guardado: +' + g + ' dB. Se aplicara al reiniciar o con "Aplicar ahora".'; };
-el('apply').onclick = async () => {
+function toast(msg, ok) {
+  const t = el('toast');
+  t.textContent = msg;
+  t.className = 'show ' + (ok ? 'ok' : 'err');
+  clearTimeout(toast.tm);
+  toast.tm = setTimeout(() => { t.className = ''; }, 3200);
+}
+
+// Ejecuta fn mostrando el boton "trabajando", vibracion corta y un aviso al terminar.
+// fn devuelve { ok, msg } (o un texto, que se toma como exito).
+async function busy(id, label, fn) {
+  const b = el(id);
+  if (b.disabled) return;
+  const orig = b.textContent;
+  b.disabled = true;
+  b.classList.add('busy');
+  b.textContent = '⏳ ' + label;
+  try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {}
+  let res;
+  try {
+    res = await Promise.race([
+      fn(),
+      new Promise(r => setTimeout(() => r({ ok: false, msg: 'Sin respuesta tras 60 s' }), 60000))
+    ]);
+  } catch (e) {
+    res = { ok: false, msg: 'Error: ' + e };
+  }
+  if (typeof res === 'string') res = { ok: true, msg: res };
+  if (!res) res = { ok: true, msg: 'Hecho' };
+  b.disabled = false;
+  b.classList.remove('busy');
+  b.textContent = orig;
+  toast((res.ok ? '✔ ' : '✖ ') + res.msg, res.ok);
+}
+
+el('save').onclick = () => busy('save', 'Guardando...', async () => {
+  const g = await save();
+  el('out').textContent = 'Guardado: +' + g + ' dB. Se aplicara al reiniciar o con "Aplicar ahora".';
+  return 'Guardado: +' + g + ' dB';
+});
+el('apply').onclick = () => busy('apply', 'Aplicando...', async () => {
   const g = await save();
   el('out').textContent = 'Aplicando +' + g + ' dB...';
   const r = await run('sh ' + MOD + '/apply.sh 2>&1');
   el('out').textContent = (r.out || '') + (r.err || '');
-};
-el('reboot').onclick = () => run('reboot');
-el('zero').onclick = async () => {
+  return /Hecho/.test(r.out || '') ? { ok: true, msg: '+' + g + ' dB aplicado' } : { ok: false, msg: 'No se pudo aplicar (mira el texto de abajo)' };
+});
+el('reboot').onclick = () => busy('reboot', 'Reiniciando...', async () => {
+  toast('✔ Reiniciando el movil...', true);
+  await run('reboot');
+  return 'Reiniciando...';
+});
+el('zero').onclick = () => busy('zero', 'Poniendo a 0 dB...', async () => {
   el('gain').value = 0; el('wsame').checked = true; el('wsame').onchange(); el('gain').oninput();
   profiles = {}; renderProfiles();
   el('out').textContent = 'Poniendo todo a 0 dB...';
   const r = await run('sh ' + MOD + '/action.sh 2>&1');
   el('out').textContent = (r.out || '') + (r.err || '');
-};
-el('enable').onclick = async () => {
+  return /Hecho/.test(r.out || '') ? { ok: true, msg: 'Todo a 0 dB' } : { ok: false, msg: 'No se pudo aplicar (mira el texto de abajo)' };
+});
+el('enable').onclick = () => busy('enable', 'Reactivando...', async () => {
   await run('rm -f ' + CFG + '/disable; echo 0 > ' + CFG + '/boot_try');
   el('out').textContent = 'Reactivado. Reinicia el movil para que vuelva a aplicar las curvas.';
-  load();
-};
-el('detect').onclick = async () => {
+  await load();
+  return 'Reactivado. Reinicia el movil';
+});
+el('detect').onclick = () => busy('detect', 'Buscando...', async () => {
   el('out').textContent = 'Buscando dispositivo...';
   const r = await run('sh ' + MOD + '/btmac.sh');
   const mac = (r.out || '').trim();
   if (!/^([0-9A-Fa-fXx]{2}:){5}[0-9A-Fa-fXx]{2}$/.test(mac)) {
     el('out').textContent = 'No se detecto ningun dispositivo BT activo. Conecta los auriculares, pon audio y reintenta. Si sigue igual, usa "Diagnostico" y mandame la salida.';
-    return;
+    return { ok: false, msg: 'No hay dispositivo BT activo' };
   }
   currentMac = mac;
   el('detbox').style.display = 'block';
@@ -189,14 +245,16 @@ el('detect').onclick = async () => {
   el('pgain').value = cur !== undefined ? cur : el('gain').value;
   el('pgain').oninput();
   el('out').textContent = '';
-};
-el('psave').onclick = async () => {
-  if (!currentMac) return;
+  return 'Dispositivo detectado: ' + mac;
+});
+el('psave').onclick = () => busy('psave', 'Guardando...', async () => {
+  if (!currentMac) return { ok: false, msg: 'Primero detecta el dispositivo' };
   profiles[currentMac] = String(el('pgain').value);
   await writeProfiles(); renderProfiles();
   el('out').textContent = 'Perfil guardado para ' + currentMac + ' (+' + el('pgain').value + ' dB).';
-};
-el('dbg').onclick = async () => {
+  return 'Perfil guardado (+' + el('pgain').value + ' dB)';
+});
+el('dbg').onclick = () => busy('dbg', 'Leyendo...', async () => {
   const sh = [
     'TM=' + MOD + '/bin/tinymix',
     'echo "--- log ---"; cat ' + CFG + '/log.txt',
@@ -211,7 +269,8 @@ el('dbg').onclick = async () => {
   ].join('; ');
   const r = await run(sh);
   el('out').textContent = (r.out || '') + (r.err || '');
-};
+  return 'Diagnostico listo (abajo)';
+});
 load();
 })();
 </script>

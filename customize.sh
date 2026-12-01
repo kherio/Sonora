@@ -3,7 +3,7 @@ SKIPUNZIP=0
 CFG=/data/adb/sonora
 OLD=/data/adb/headphone_boost
 
-ui_print "- Sonora v2.0.1"
+ui_print "- Sonora v2.0.2"
 mkdir -p "$CFG"
 
 # Migrar la configuracion del antiguo Headphone Boost
