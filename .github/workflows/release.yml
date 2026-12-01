@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,23 +15,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve tag
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG=$(grep '^version=' module.prop | cut -d= -f2)
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+
       - name: Check tag matches module.prop
         run: |
           VER=$(grep '^version=' module.prop | cut -d= -f2)
-          if [ "$VER" != "${GITHUB_REF_NAME}" ]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match module.prop version ${VER}"
+          if [ "$VER" != "${TAG}" ]; then
+            echo "Tag ${TAG} does not match module.prop version ${VER}"
             exit 1
           fi
 
       - name: Build module zip
         run: |
           chmod +x bin/tinymix *.sh
-          zip -r -q "Sonora-${GITHUB_REF_NAME}.zip" . \
+          zip -r -q "Sonora-${TAG}.zip" . \
             -x '.git/*' '.github/*' '.gitignore' 'README.md' 'CHANGELOG.md' 'update.json' 'icon.svg'
 
       - name: Extract release notes
         run: |
-          awk -v tag="${GITHUB_REF_NAME#v}" '
+          awk -v tag="${TAG#v}" '
             $0 ~ "^## v" tag "$" { on=1; next }
             /^## / && on { exit }
             on { print }
@@ -40,5 +50,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "Sonora-${GITHUB_REF_NAME}.zip" \
-            --title "Sonora ${GITHUB_REF_NAME}" --notes-file notes.md
+          gh release create "${TAG}" "Sonora-${TAG}.zip" \
+            --target "${GITHUB_SHA}" \
+            --title "Sonora ${TAG}" --notes-file notes.md
