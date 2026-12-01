@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.3
+
+- Fix: after "Apply now" the Bluetooth audio could stay silent. Restarting `audioserver` can leave the A2DP path muted, so Sonora now waits for `audioserver` to come back and then restarts Bluetooth once (the headset reconnects by itself). This is a checkbox in the WebUI ("Restart Bluetooth when applying"), on by default.
+
 ## v2.0.2
 
 - WebUI: visible feedback on every button. Buttons get a press effect, show a busy state while the command runs, vibrate briefly, and a toast reports success or failure when it finishes.

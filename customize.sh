@@ -3,7 +3,7 @@ SKIPUNZIP=0
 CFG=/data/adb/sonora
 OLD=/data/adb/headphone_boost
 
-ui_print "- Sonora v2.0.2"
+ui_print "- Sonora v2.0.3"
 mkdir -p "$CFG"
 
 # Migrar la configuracion del antiguo Headphone Boost
@@ -13,6 +13,7 @@ if [ -d "$OLD" ] && [ ! -f "$CFG/gain" ]; then
 fi
 [ -f "$CFG/gain" ] || echo 3 > "$CFG/gain"
 [ -f "$CFG/abs_off" ] || echo 1 > "$CFG/abs_off"
+[ -f "$CFG/bt_reset" ] || echo 1 > "$CFG/bt_reset"
 [ -f "$CFG/wired_controls" ] || printf 'RX_RX0 Digital Volume\nRX_RX1 Digital Volume\n' > "$CFG/wired_controls"
 [ -f "$CFG/wired_detect" ] || echo 'HPHR_RDAC Switch' > "$CFG/wired_detect"
 echo 0 > "$CFG/boot_try"

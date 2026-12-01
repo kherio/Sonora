@@ -1,7 +1,7 @@
 id=sonora
 name=Sonora
-version=v2.0.2
-versionCode=12
+version=v2.0.3
+versionCode=13
 author=kherio
 description=Sube el volumen maximo de auriculares con cable y Bluetooth (0 a +9 dB), con ajuste propio para el cable, perfiles por dispositivo Bluetooth y modo seguro.
 updateJson=https://raw.githubusercontent.com/kherio/Sonora/main/update.json

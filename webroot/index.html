@@ -42,9 +42,10 @@
   <div class="big" id="gval">+0 dB</div>
   <input type="range" id="gain" min="0" max="9" step="1" value="0">
   <label><input type="checkbox" id="abs" checked> Volumen absoluto BT desactivado (dejalo MARCADO para que el boost afecte al Bluetooth)</label>
+  <label><input type="checkbox" id="btreset" checked> Reiniciar el Bluetooth al aplicar (recomendado: sin esto el audio BT puede quedarse mudo)</label>
   <button id="apply">Aplicar ahora (sin reiniciar)</button>
   <button class="sec" id="save">Solo guardar</button>
-  <p class="warn">"Aplicar ahora" reinicia el servicio de audio: corte de 1-2 s y quiza tengas que volver a dar al play. Sube poco a poco: mas ganancia = mas distorsion y riesgo para el oido y los auriculares. Maximo +9 dB.</p>
+  <p class="warn">"Aplicar ahora" reinicia el servicio de audio (y el Bluetooth si la casilla esta marcada): el sonido se corta unos segundos y los auriculares se reconectan solos; despues da al play. Sube poco a poco: mas ganancia = mas distorsion y riesgo para el oido y los auriculares. Maximo +9 dB.</p>
 </div>
 
 <div class="card">
@@ -120,7 +121,7 @@ let profiles = {};
 let currentMac = null;
 
 async function load() {
-  const r = await run('for f in gain wired abs_off disable boot_try profiles; do echo "[$f]"; cat ' + CFG + '/$f 2>/dev/null; done');
+  const r = await run('for f in gain wired abs_off bt_reset disable boot_try profiles; do echo "[$f]"; cat ' + CFG + '/$f 2>/dev/null; done');
   const sec = {}; let k = null;
   (r.out || '').split('\n').forEach(l => {
     const m = l.match(/^\[(\w+)\]$/);
@@ -129,6 +130,7 @@ async function load() {
   const g = parseInt((sec.gain || [])[0], 10);
   if (!isNaN(g)) el('gain').value = Math.min(9, Math.max(0, g));
   el('abs').checked = !((sec.abs_off || [])[0] === '0');
+  el('btreset').checked = !((sec.bt_reset || [])[0] === '0');
   const w = parseInt((sec.wired || [])[0], 10);
   if (!isNaN(w)) { el('wsame').checked = false; el('wired').value = Math.min(9, Math.max(0, w)); }
   el('wsame').onchange();
@@ -158,7 +160,7 @@ async function writeProfiles() {
 
 async function save() {
   const g = parseInt(el('gain').value, 10);
-  let cmd = 'mkdir -p ' + CFG + ' && echo ' + g + ' > ' + CFG + '/gain && echo ' + (el('abs').checked ? 1 : 0) + ' > ' + CFG + '/abs_off';
+  let cmd = 'mkdir -p ' + CFG + ' && echo ' + g + ' > ' + CFG + '/gain && echo ' + (el('abs').checked ? 1 : 0) + ' > ' + CFG + '/abs_off && echo ' + (el('btreset').checked ? 1 : 0) + ' > ' + CFG + '/bt_reset';
   cmd += el('wsame').checked ? ' && rm -f ' + CFG + '/wired' : ' && echo ' + parseInt(el('wired').value, 10) + ' > ' + CFG + '/wired';
   await run(cmd);
   return g;
